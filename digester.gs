@@ -1,72 +1,7 @@
-/**
- * ESN Opportunities Weekly Digest
- *
- * ================================================================
- * WHAT THIS SCRIPT DOES
- * ================================================================
- *
- * 1. Looks through Gmail for threads containing messages from the
- *    PREVIOUS COMPLETED MONDAY-SUNDAY PERIOD.
- *
- * 2. Only messages addressed to:
- *
- *       opportunities@esn.org
- *
- *    are included.
- *
- * 3. Messages containing excluded keywords such as "reminder"
- *    are skipped.
- *
- * 4. A short excerpt is included in the digest.
- *
- * 5. The complete email is saved as HTML in Google Drive.
- *
- * 6. Each week's emails are stored in one folder:
- *
- *       ESN Opportunities Archive/
- *         17 Aug 2026 – 23 Aug 2026/
- *
- * 7. The weekly folder is shared with:
- *
- *       esn-bg-int-info@esnbg.org
- *
- *    Individual HTML files are NOT shared separately.
- *
- * 8. Folder sharing notifications are disabled.
- *
- * 9. The digest contains direct links to the archived HTML files.
- *
- *
- * ================================================================
- * SETUP
- * ================================================================
- *
- * 1. Paste this entire script into Google Apps Script.
- *
- * 2. In Apps Script:
- *
- *      Services → + → Drive API → Add
- *
- *    The Advanced Drive API is required for silent folder sharing.
- *
- * 3. Check CONFIG below.
- *
- * 4. Run:
- *
- *      sendWeeklyDigest()
- *
- *    manually once to authorize permissions and test.
- *
- * 5. Once confirmed, run:
- *
- *      createWeeklyTrigger()
- *
- *    once.
- *
- * ================================================================
- */
-
-
+/*
+  * Intial version from Valearia (ESN BG) - 2026.08.31
+  * https://discord.com/channels/1062096244392071258/1543905486829781043/1543905486829781043
+*/
 const CONFIG = {
 
   sourceEmail:
@@ -171,25 +106,7 @@ function sendWeeklyDigest() {
       messages.forEach(
         msg => {
 
-          /*
-           * ======================================================
-           * DATE CHECK
-           * ======================================================
-           *
-           * Gmail search results are THREADS.
-           *
-           * A thread might contain:
-           *
-           *   19 Aug 2026  ← recent
-           *   10 Aug 2026  ← old
-           *   01 Jul 2026  ← very old
-           *
-           * If we simply call thread.getMessages(), all three
-           * messages are returned.
-           *
-           * Therefore the individual message date MUST be checked.
-           */
-
+          // Gmail search returns threads, so filter each message by date.
           const messageDate =
             msg.getDate();
 
@@ -710,10 +627,7 @@ function getOrCreateEmailArchive(
       existingFiles.next();
 
 
-    /*
-     * Check Gmail message ID to avoid accidentally treating
-     * another message with the same subject as the same email.
-     */
+    // Filenames can collide for messages with the same date and subject.
     if (
       file.getDescription() ===
       `Gmail message ID: ${messageId}`
