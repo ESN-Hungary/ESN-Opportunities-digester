@@ -4,8 +4,6 @@
 */
 const CONFIG = {
 
-  sourceEmail:
-    'opportunities@esn.org',
   destinationGroup:
     'int-opp-digest@esn.hu',
   excludeKeywords:
@@ -29,6 +27,24 @@ const CONFIG = {
     11
 };
 
+const GROUP_SOURCES = {
+  main: {
+    email: 'int-opp@esn.hu',
+    listId: 'int-opp.esn.hu',
+    label: 'Digest/Main'
+  },
+  additional: {
+    email: 'int-opp-add@esn.hu',
+    listId: 'int-opp-add.esn.hu',
+    label: 'Digest/Additional'
+  }
+};
+
+const DIGEST_LABELS = {
+  duplicate: 'Digest/Duplicate',
+  processed: 'Digest/Processed'
+};
+
 
 /**
  * ================================================================
@@ -41,7 +57,6 @@ function sendWeeklyDigest() {
 
   const period =
     getPreviousWeekPeriod();
-
 
   Logger.log(
     `Digest period: ` +
@@ -69,18 +84,62 @@ function sendWeeklyDigest() {
     `Found ${threads.length} matching Gmail thread(s).`
   );
 
-  if (threads.length === 0) {
-
-    Logger.log(
-      'No matching threads found.'
+  const periodMessages =
+    findMessagesInPeriod(
+      threads,
+      period
     );
 
+  const mainCandidates =
+    findMessagesFromMainGroup(
+      periodMessages
+    );
+
+  const additionalCandidates =
+    findMessagesFromAdditionalGroup(
+      periodMessages
+    );
+
+  const validatedMessages =
+    validateGroupCandidates(
+      mainCandidates,
+      additionalCandidates
+    );
+
+  Logger.log(
+    `Group candidates: ${mainCandidates.length} main, ` +
+    `${additionalCandidates.length} additional; ` +
+    `${validatedMessages.length} validated.`
+  );
+
+  if (validatedMessages.length === 0) {
+    Logger.log(
+      'No messages passed group provenance validation. ' +
+      'Both source validators are currently fail-closed.'
+    );
+    return;
+  }
+
+  const eligibleMessages =
+    filterMessagesForDigest(
+      validatedMessages,
+      period
+    );
+
+  const deduplicated =
+    deduplicateConversations(
+      eligibleMessages
+    );
+
+  if (deduplicated.uniqueMessages.length === 0) {
+    Logger.log(
+      'No qualifying messages remain after filtering and deduplication.'
+    );
     return;
   }
 
   const rootFolder =
     getOrCreateArchiveRootFolder();
-
 
   const weeklyFolder =
     getOrCreateWeeklyFolder(
@@ -93,171 +152,11 @@ function sendWeeklyDigest() {
     CONFIG.driveViewerGroup
   );
 
-  const items = [];
-
-
-  threads.forEach(
-    thread => {
-
-      const messages =
-        thread.getMessages();
-
-
-      messages.forEach(
-        msg => {
-
-          // Gmail search returns threads, so filter each message by date.
-          const messageDate =
-            msg.getDate();
-
-
-          if (
-            messageDate < period.start ||
-            messageDate > period.end
-          ) {
-
-            Logger.log(
-              `Skipping message outside digest period: ` +
-              `${formatDateTime(messageDate)} - ` +
-              `${msg.getSubject()}`
-            );
-
-            return;
-          }
-
-          const targetEmail =
-            CONFIG.sourceEmail.toLowerCase();
-
-
-          const recipientFields = [
-
-            msg.getTo() || '',
-
-            msg.getCc() || '',
-
-            msg.getBcc() || '',
-
-            msg.getHeader(
-              'Delivered-To'
-            ) || '',
-
-            msg.getHeader(
-              'X-Original-To'
-            ) || '',
-
-            msg.getHeader(
-              'Envelope-To'
-            ) || ''
-
-          ]
-            .join(' ')
-            .toLowerCase();
-
-
-          if (
-            recipientFields.indexOf(
-              targetEmail
-            ) === -1
-          ) {
-
-            Logger.log(
-              `Skipping message not addressed to ` +
-              `${CONFIG.sourceEmail}: ` +
-              `${msg.getSubject()}`
-            );
-
-            return;
-          }
-
-          const plainText =
-            htmlToPlainText(
-              msg.getBody()
-            );
-
-
-          const searchText = (
-
-            (msg.getSubject() || '') +
-            ' ' +
-            plainText
-
-          ).toLowerCase();
-
-
-          const isExcluded =
-            CONFIG.excludeKeywords.some(
-              keyword =>
-                searchText.indexOf(
-                  keyword.toLowerCase()
-                ) !== -1
-            );
-
-
-          if (isExcluded) {
-
-            Logger.log(
-              `Excluded by keyword: ` +
-              `${msg.getSubject()}`
-            );
-
-            return;
-          }
-
-
-          const archive =
-            getOrCreateEmailArchive(
-              msg,
-              weeklyFolder
-            );
-
-
-          const excerpt =
-            createExcerpt(
-              msg.getBody(),
-              CONFIG.excerptLength
-            );
-
-
-          items.push({
-
-            id:
-              msg.getId(),
-
-            subject:
-              stripEmoji(
-                msg.getSubject() ||
-                '(No subject)'
-              ),
-
-            from:
-              msg.getFrom() ||
-              '',
-
-            date:
-              messageDate,
-
-            excerpt:
-              excerpt,
-
-            archiveUrl:
-              archive.url
-
-          });
-
-        }
-      );
-
-    }
-  );
-
-  if (items.length === 0) {
-
-    Logger.log(
-      'No qualifying messages after filtering.'
+  const items =
+    createDigestItems(
+      deduplicated.uniqueMessages,
+      weeklyFolder
     );
-
-    return;
-  }
 
   items.sort(
     (a, b) =>
@@ -285,6 +184,15 @@ function sendWeeklyDigest() {
       weeklyFolder.getUrl()
     );
 
+  applySourceLabels(
+    eligibleMessages
+  );
+
+  applyGmailLabel(
+    deduplicated.duplicateMessages,
+    DIGEST_LABELS.duplicate,
+    getThreadIds(deduplicated.uniqueMessages)
+  );
 
   GmailApp.sendEmail(
 
@@ -304,6 +212,10 @@ function sendWeeklyDigest() {
 
   );
 
+  applyGmailLabel(
+    deduplicated.uniqueMessages,
+    DIGEST_LABELS.processed
+  );
 
   Logger.log(
     `Digest sent with ${items.length} item(s).`
@@ -313,6 +225,491 @@ function sendWeeklyDigest() {
   Logger.log(
     `Archive folder: ${weeklyFolder.getUrl()}`
   );
+}
+
+
+function findMessagesInPeriod(
+  threads,
+  period
+) {
+  const messages = [];
+
+  threads.forEach(
+    thread => {
+      thread.getMessages().forEach(
+        message => {
+          const messageDate =
+            message.getDate();
+
+          if (
+            messageDate >= period.start &&
+            messageDate <= period.end
+          ) {
+            messages.push(message);
+          }
+        }
+      );
+    }
+  );
+
+  return messages;
+}
+
+
+function findMessagesFromMainGroup(
+  messages
+) {
+  return findMessagesForSource(
+    messages,
+    GROUP_SOURCES.main
+  );
+}
+
+
+function findMessagesFromAdditionalGroup(
+  messages
+) {
+  return findMessagesForSource(
+    messages,
+    GROUP_SOURCES.additional
+  );
+}
+
+
+function findMessagesForSource(
+  messages,
+  source
+) {
+  return messages.filter(
+    message =>
+      normalizeListId(
+        message.getHeader('List-ID')
+      ) === source.listId
+  );
+}
+
+
+function normalizeListId(
+  listId
+) {
+  return String(listId || '')
+    .replace(/[<>]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+
+function validateGroupCandidates(
+  mainCandidates,
+  additionalCandidates
+) {
+  const validated = [];
+
+  mainCandidates.forEach(
+    message => {
+      if (
+        isApprovedMainGroupMessage(message)
+      ) {
+        validated.push(
+          createValidatedMessage(
+            message,
+            'main'
+          )
+        );
+      }
+    }
+  );
+
+  additionalCandidates.forEach(
+    message => {
+      if (
+        isApprovedAdditionalGroupMessage(message)
+      ) {
+        validated.push(
+          createValidatedMessage(
+            message,
+            'additional'
+          )
+        );
+      }
+    }
+  );
+
+  return validated;
+}
+
+
+function isApprovedMainGroupMessage(
+  message
+) {
+  return hasVerifiedGroupProvenance(
+    message,
+    GROUP_SOURCES.main
+  );
+}
+
+
+function isApprovedAdditionalGroupMessage(
+  message
+) {
+  return hasVerifiedGroupProvenance(
+    message,
+    GROUP_SOURCES.additional
+  );
+}
+
+
+function hasVerifiedGroupProvenance(
+  message,
+  source
+) {
+  // Fail closed until direct forged-header behavior is verified.
+  return false;
+}
+
+
+function createValidatedMessage(
+  message,
+  source
+) {
+  return {
+    message: message,
+    source: source,
+    threadId: message.getThread().getId(),
+    messageId: normalizeMessageId(
+      message.getHeader('Message-ID')
+    ),
+    references: extractMessageIds(
+      message.getHeader('References')
+    ),
+    inReplyTo: extractMessageIds(
+      message.getHeader('In-Reply-To')
+    )
+  };
+}
+
+
+function filterMessagesForDigest(
+  validatedMessages,
+  period
+) {
+  return validatedMessages.filter(
+    record => {
+      const message = record.message;
+      const messageDate = message.getDate();
+
+      if (
+        messageDate < period.start ||
+        messageDate > period.end
+      ) {
+        return false;
+      }
+
+      const plainText =
+        htmlToPlainText(
+          message.getBody()
+        );
+
+      const searchText = (
+        (message.getSubject() || '') +
+        ' ' +
+        plainText
+      ).toLowerCase();
+
+      const isExcluded =
+        CONFIG.excludeKeywords.some(
+          keyword =>
+            searchText.indexOf(
+              keyword.toLowerCase()
+            ) !== -1
+        );
+
+      if (isExcluded) {
+        Logger.log(
+          `Excluded by keyword: ${message.getSubject()}`
+        );
+        return false;
+      }
+
+      return true;
+    }
+  );
+}
+
+
+function deduplicateConversations(
+  messages
+) {
+  const parentIndexes =
+    messages.map(
+      (message, index) => index
+    );
+
+  const findRoot = index => {
+    if (parentIndexes[index] !== index) {
+      parentIndexes[index] =
+        findRoot(parentIndexes[index]);
+    }
+    return parentIndexes[index];
+  };
+
+  const connect = (firstIndex, secondIndex) => {
+    const firstRoot = findRoot(firstIndex);
+    const secondRoot = findRoot(secondIndex);
+
+    if (firstRoot !== secondRoot) {
+      parentIndexes[secondRoot] = firstRoot;
+    }
+  };
+
+  const firstIndexByToken = {};
+
+  messages.forEach(
+    (record, index) => {
+      getConversationTokens(record).forEach(
+        token => {
+          if (
+            Object.prototype.hasOwnProperty.call(
+              firstIndexByToken,
+              token
+            )
+          ) {
+            connect(
+              index,
+              firstIndexByToken[token]
+            );
+          } else {
+            firstIndexByToken[token] = index;
+          }
+        }
+      );
+    }
+  );
+
+  const conversations = {};
+  messages.forEach(
+    (record, index) => {
+      const rootIndex = findRoot(index);
+      if (!conversations[rootIndex]) {
+        conversations[rootIndex] = [];
+      }
+      conversations[rootIndex].push(record);
+    }
+  );
+
+  const uniqueMessages = [];
+  const duplicateMessages = [];
+
+  Object.keys(conversations).forEach(
+    conversationId => {
+      const conversation =
+        conversations[conversationId];
+
+      const preferredSource =
+        conversation.some(
+          record => record.source === 'main'
+        )
+          ? 'main'
+          : 'additional';
+
+      const representedMessageIds = {};
+
+      conversation.forEach(
+        record => {
+          if (record.source !== preferredSource) {
+            duplicateMessages.push(record);
+            return;
+          }
+
+          if (
+            record.messageId &&
+            representedMessageIds[record.messageId]
+          ) {
+            duplicateMessages.push(record);
+            return;
+          }
+
+          if (record.messageId) {
+            representedMessageIds[record.messageId] = true;
+          }
+          uniqueMessages.push(record);
+        }
+      );
+    }
+  );
+
+  return {
+    uniqueMessages: uniqueMessages,
+    duplicateMessages: duplicateMessages
+  };
+}
+
+
+function getConversationTokens(
+  record
+) {
+  const tokens = [];
+
+  if (record.threadId) {
+    tokens.push(
+      `thread:${record.threadId}`
+    );
+  }
+
+  if (record.messageId) {
+    tokens.push(
+      `message:${record.messageId}`
+    );
+  }
+
+  record.references.forEach(
+    messageId =>
+      tokens.push(`message:${messageId}`)
+  );
+
+  record.inReplyTo.forEach(
+    messageId =>
+      tokens.push(`message:${messageId}`)
+  );
+
+  return tokens;
+}
+
+
+function normalizeMessageId(
+  messageId
+) {
+  const ids =
+    extractMessageIds(messageId);
+
+  return ids.length > 0
+    ? ids[0]
+    : '';
+}
+
+
+function extractMessageIds(
+  headerValue
+) {
+  const value = String(headerValue || '');
+  const matches = value.match(/<[^<>]+>/g) || [];
+
+  return matches
+    .map(
+      messageId =>
+        messageId
+          .slice(1, -1)
+          .trim()
+          .toLowerCase()
+    )
+    .filter(Boolean);
+}
+
+
+function createDigestItems(
+  messages,
+  weeklyFolder
+) {
+  return messages.map(
+    record => {
+      const message = record.message;
+      const archive =
+        getOrCreateEmailArchive(
+          message,
+          weeklyFolder
+        );
+
+      return {
+        id: message.getId(),
+        subject: stripEmoji(
+          message.getSubject() ||
+          '(No subject)'
+        ),
+        from: message.getFrom() || '',
+        date: message.getDate(),
+        excerpt: createExcerpt(
+          message.getBody(),
+          CONFIG.excerptLength
+        ),
+        archiveUrl: archive.url
+      };
+    }
+  );
+}
+
+
+function applySourceLabels(
+  messages
+) {
+  applyGmailLabel(
+    messages.filter(
+      record => record.source === 'main'
+    ),
+    GROUP_SOURCES.main.label
+  );
+
+  applyGmailLabel(
+    messages.filter(
+      record => record.source === 'additional'
+    ),
+    GROUP_SOURCES.additional.label
+  );
+}
+
+
+function applyGmailLabel(
+  messages,
+  labelName,
+  excludedThreadIds
+) {
+  if (messages.length === 0) {
+    return;
+  }
+
+  const label =
+    GmailApp.getUserLabelByName(labelName) ||
+    GmailApp.createLabel(labelName);
+
+  const excludedIds =
+    excludedThreadIds || [];
+  const appliedThreadIds = {};
+
+  messages.forEach(
+    record => {
+      const thread =
+        record.message.getThread();
+      const threadId =
+        thread.getId();
+
+      if (
+        excludedIds.indexOf(threadId) !== -1 ||
+        appliedThreadIds[threadId]
+      ) {
+        return;
+      }
+
+      thread.addLabel(label);
+      appliedThreadIds[threadId] = true;
+    }
+  );
+}
+
+
+function getThreadIds(
+  messages
+) {
+  const threadIds = [];
+
+  messages.forEach(
+    record => {
+      const threadId = record.threadId;
+      if (threadIds.indexOf(threadId) === -1) {
+        threadIds.push(threadId);
+      }
+    }
+  );
+
+  return threadIds;
 }
 
 
@@ -1067,8 +1464,9 @@ function buildDigestHtml(
     color:#999999;
   ">
 
-    Auto-generated weekly digest of messages addressed to
-    ${escapeHtml(CONFIG.sourceEmail)}.
+    Auto-generated weekly digest of messages distributed through
+    ${escapeHtml(GROUP_SOURCES.main.email)} or
+    ${escapeHtml(GROUP_SOURCES.additional.email)}.
 
     <br><br>
 
