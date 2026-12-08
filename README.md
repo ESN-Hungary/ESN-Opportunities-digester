@@ -18,7 +18,7 @@ Archives are stored under `ESN Opportunities Archive/<week>/`. The weekly folder
 
 1. Create a Google Apps Script project and add `digester.gs`.
 2. In the Apps Script editor, add the **Drive API** advanced service under **Services**. It is required for folder permission management.
-3. Update the `CONFIG` values:
+3. See or Update the `CONFIG` values:
    - `sourceEmail`: address messages must be sent to.
    - `destinationGroup`: digest recipient. Replace the placeholder before running.
    - `excludeKeywords`: terms that exclude a message; matching is against the subject and plain-text body.
@@ -48,3 +48,7 @@ Archives are stored under `ESN Opportunities Archive/<week>/`. The weekly folder
 
 - `digester.gs` — digest generation, Gmail filtering, Drive archiving, and trigger setup.
 - `README.md` — setup and operational documentation.
+
+## Credits
+- [Intial version from Valearia (ESN BG) - 2026.08.31](https://discord.com/channels/1062096244392071258/1543905486829781043/1543905486829781043)
+- Recent contributor: Áron Falus (rcmdkick)

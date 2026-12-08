@@ -1,13 +1,13 @@
 /*
-  * Intial version from Valearia (ESN BG) - 2026.08.31
-  * https://discord.com/channels/1062096244392071258/1543905486829781043/1543905486829781043
+  * version: 2026.12.08
+  * Repository: https://github.com/ESN-Hungary/ESN-Opportunities-digester
 */
 const CONFIG = {
 
   sourceEmail:
     'opportunities@esn.org',
   destinationGroup:
-    'YOUR INTERNATIONAL OPPORTUNITIES GROUP',
+    'int-opp-digest@esn.hu',
   excludeKeywords:
     [
       'reminder'
@@ -18,7 +18,7 @@ const CONFIG = {
   driveFolderName:
     'ESN Opportunities Archive',
   driveViewerGroup:
-    'esn-bg-int-info@esnbg.org',
+    'int-opp-digest@esn.hu',
 
   digestSubjectPrefix:
     'ESN Opportunities Digest',
@@ -299,7 +299,7 @@ function sendWeeklyDigest() {
         html,
 
       name:
-        'ESN Bulgaria Opportunities Digest'
+        'ESN Hungary Opportunities Digest'
     }
 
   );
